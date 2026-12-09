@@ -167,7 +167,6 @@ fun <T> ListPreference(
 }
 
 /** Picks a time of day, stored in [pref] as minutes after midnight. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimePreference(
     settings: Settings,
@@ -182,23 +181,46 @@ fun TimePreference(
     var open by remember { mutableStateOf(false) }
     PreferenceRow(title, format(value), enabled, onClick = { open = true })
     if (open) {
-        val state = rememberTimePickerState(initialHour = value / 60, initialMinute = value % 60, is24Hour = is24Hour)
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(title) },
-            text = { TimePicker(state) },
-            confirmButton = {
-                TextButton(onClick = {
-                    value = state.hour * 60 + state.minute
-                    open = false
-                    onChange?.invoke(value)
-                }) {
-                    Text(stringResource(android.R.string.ok))
-                }
+        TimePickerDialog(
+            title = title,
+            initialMinute = value,
+            is24Hour = is24Hour,
+            onConfirm = { picked ->
+                value = picked
+                open = false
+                onChange?.invoke(picked)
             },
-            dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.app_cancel)) } },
+            onDismiss = { open = false },
         )
     }
+}
+
+/** Shows a clock-style time picker dialog for [initialMinute] (minutes after midnight). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimePickerDialog(
+    title: String,
+    initialMinute: Int,
+    is24Hour: Boolean,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val state = rememberTimePickerState(
+        initialHour = initialMinute / 60,
+        initialMinute = initialMinute % 60,
+        is24Hour = is24Hour,
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { TimePicker(state) },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(state.hour * 60 + state.minute) }) {
+                Text(stringResource(android.R.string.ok))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.app_cancel)) } },
+    )
 }
 
 /** Chooses a number with a slider in a dialog. */

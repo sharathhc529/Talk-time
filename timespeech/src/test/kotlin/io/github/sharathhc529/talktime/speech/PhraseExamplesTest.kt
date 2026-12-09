@@ -60,6 +60,19 @@ class PhraseExamplesTest {
         assertEquals("ಸಮಯ ಈಗ ಮೂರು ಗಂಟೆ ನಲವತ್ತೈದು ನಿಮಿಷ", kn.phrase(ClockTime(15, 45), options()))
         assertEquals("ಸಮಯ ಈಗ ಐದು ಗಂಟೆ ಐದು ನಿಮಿಷ", kn.phrase(ClockTime(17, 5), options()))
         assertEquals("ಸಮಯ ಈಗ ಮಧ್ಯಾಹ್ನ ಎರಡೂವರೆ", kn.phrase(ClockTime(14, 30), options(timeOfDay = true)))
+        assertEquals("ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಐದು ನಿಮಿಷ", kn.intervalAnnouncement(SpeakingInterval.EVERY_5_MINUTES))
+
+        val asciiLettersOrDigits = Regex("[A-Za-z0-9]")
+        for (interval in SpeakingInterval.entries) {
+            val text = kn.intervalAnnouncement(interval)!!
+            kotlin.test.assertFalse(asciiLettersOrDigits.containsMatchIn(text), "Non-Kannada text in $interval: $text")
+        }
+        for (h in 0..23) for (m in 0..59) {
+            for (style in TimeStyle.entries) for (tod in listOf(false, true)) for (sec in listOf(false, true)) {
+                val text = kn.phrase(ClockTime(h, m, 35), options(is24Hour = true, style = style, timeOfDay = tod, seconds = sec))
+                kotlin.test.assertFalse(asciiLettersOrDigits.containsMatchIn(text), "Non-Kannada text at $h:$m: $text")
+            }
+        }
     }
 
     @Test

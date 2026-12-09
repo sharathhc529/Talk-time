@@ -39,7 +39,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         if (starts) {
             // A start delivered after the stop time (e.g. the phone was off) is skipped.
             if (now in schedule) deliver(context, TalkTimeService.ACTION_SCHEDULED_START)
-        } else if (settings[Keys.intervalActive]) {
+        } else if (now !in schedule && settings[Keys.intervalActive]) {
             if (TalkTimeService.isRunning) {
                 deliver(context, TalkTimeService.ACTION_STOP_INTERVAL)
             } else {

@@ -51,6 +51,9 @@ interface TimePhraseGenerator {
     val supportsSeconds: Boolean get() = true
 
     fun phrase(time: ClockTime, options: PhraseOptions): String
+
+    /** Spoken description of [interval] when the speaking clock starts, or null to use app resources. */
+    fun intervalAnnouncement(interval: SpeakingInterval): String? = null
 }
 
 internal fun String.capitalizeFirst(locale: Locale): String =

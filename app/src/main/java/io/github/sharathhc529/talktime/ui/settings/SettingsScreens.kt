@@ -16,12 +16,30 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
@@ -29,22 +47,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import io.github.sharathhc529.talktime.R
 import io.github.sharathhc529.talktime.service.TalkTimeService
 import io.github.sharathhc529.talktime.settings.AudioFocusMode
 import io.github.sharathhc529.talktime.settings.ClickCount
+import io.github.sharathhc529.talktime.settings.ClockStyle
 import io.github.sharathhc529.talktime.settings.DisplayHourFormat
 import io.github.sharathhc529.talktime.settings.HourFormat
-import io.github.sharathhc529.talktime.settings.ClockStyle
 import io.github.sharathhc529.talktime.settings.Keys
 import io.github.sharathhc529.talktime.settings.NightClockBehaviour
 import io.github.sharathhc529.talktime.settings.RingerMode
 import io.github.sharathhc529.talktime.settings.ScreenOrientation
 import io.github.sharathhc529.talktime.settings.Settings
+import io.github.sharathhc529.talktime.settings.VoiceProfile
 import io.github.sharathhc529.talktime.settings.collect
 import io.github.sharathhc529.talktime.settings.version
+import io.github.sharathhc529.talktime.speech.CustomTimer
 import io.github.sharathhc529.talktime.speech.SpeakingInterval
 import io.github.sharathhc529.talktime.speech.SpeechLanguage
 import io.github.sharathhc529.talktime.speech.TimeStyle
@@ -222,23 +240,33 @@ private fun intervalOptions(settings: Settings): List<Pair<SpeakingInterval, Str
 }
 
 /**
- * The switch of the interval speaking clock with its daily start and stop time. While it is on, the
- * clock starts at the start time and stops after the announcement at the stop time, every day.
+ * The switch of the interval speaking clock with its configurable list of daily custom timers
+ * (From / To). While it is on, the clock runs whenever the current time is inside any active timer.
  */
 @Composable
 private fun IntervalSchedulePreferences(settings: Settings) {
     val context = LocalContext.current
-    val start by settings.collect(Keys.intervalScheduleStart)
-    val end by settings.collect(Keys.intervalScheduleEnd)
+    settings.collect(Keys.intervalSchedules)
+    settings.collect(Keys.intervalScheduleStart)
+    settings.collect(Keys.intervalScheduleEnd)
+    val timers = settings.customTimers
     val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
     val format = { minutes: Int ->
         java.time.LocalTime.of(minutes / 60, minutes % 60)
             .format(java.time.format.DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a"))
     }
-    val summary = if (start == end) {
-        stringResource(R.string.pref_interval_schedule_summary_same, format(start))
-    } else {
-        stringResource(R.string.pref_interval_schedule_summary_on, format(start), format(end))
+    val activeWindows = timers.filter { it.enabled && it.startMinute != it.endMinute }
+    val summary = when {
+        activeWindows.isEmpty() -> stringResource(R.string.pref_interval_schedule_summary_empty)
+        activeWindows.size == 1 -> stringResource(
+            R.string.pref_interval_schedule_summary_on,
+            format(activeWindows[0].startMinute),
+            format(activeWindows[0].endMinute),
+        )
+        else -> stringResource(
+            R.string.pref_interval_schedule_summary_multi,
+            activeWindows.joinToString(", ") { "${format(it.startMinute)}–${format(it.endMinute)}" },
+        )
     }
     SwitchPreference(
         settings, Keys.intervalSchedule, stringResource(R.string.app_start_speaking_clock), summary,
@@ -249,9 +277,153 @@ private fun IntervalSchedulePreferences(settings: Settings) {
             }
         },
     )
-    val onTimeChange = { _: Int -> if (settings[Keys.intervalSchedule]) startIfDue(context, settings) }
-    TimePreference(settings, Keys.intervalScheduleStart, stringResource(R.string.pref_interval_schedule_start), is24Hour, format, onChange = onTimeChange)
-    TimePreference(settings, Keys.intervalScheduleEnd, stringResource(R.string.pref_interval_schedule_end), is24Hour, format, onChange = onTimeChange)
+
+    val saveTimers = { updated: List<CustomTimer> ->
+        settings.customTimers = updated
+        if (settings[Keys.intervalSchedule]) startIfDue(context, settings)
+    }
+
+    // null = closed, -1 = adding new timer, >= 0 = editing timer at index
+    var editingIndex by remember { mutableStateOf<Int?>(null) }
+
+    timers.forEachIndexed { index, timer ->
+        val title = stringResource(R.string.pref_interval_timer_range, format(timer.startMinute), format(timer.endMinute))
+        val rowSummary = if (timer.startMinute == timer.endMinute) {
+            stringResource(R.string.pref_interval_schedule_summary_same, format(timer.startMinute))
+        } else {
+            stringResource(R.string.pref_interval_timer_subtitle, format(timer.startMinute), format(timer.endMinute))
+        }
+        PreferenceRow(
+            title = title,
+            summary = rowSummary,
+            onClick = { editingIndex = index },
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (timers.size > 1) {
+                        IconButton(onClick = { saveTimers(timers.toMutableList().apply { removeAt(index) }) }) {
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.pref_interval_timer_delete))
+                        }
+                    }
+                    Switch(
+                        checked = timer.enabled,
+                        onCheckedChange = { checked ->
+                            saveTimers(timers.toMutableList().apply { set(index, timer.copy(enabled = checked)) })
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    OutlinedButton(
+        onClick = { editingIndex = -1 },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Icon(Icons.Default.Add, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.pref_interval_timer_add))
+    }
+
+    editingIndex?.let { index ->
+        val isNew = index < 0
+        val initial = if (isNew) CustomTimer(9 * 60, 10 * 60, enabled = true) else timers[index]
+        CustomTimerEditorDialog(
+            title = stringResource(if (isNew) R.string.pref_interval_timer_add else R.string.pref_interval_timer_edit),
+            initial = initial,
+            is24Hour = is24Hour,
+            format = format,
+            canDelete = !isNew && timers.size > 1,
+            onSave = { updated ->
+                val list = timers.toMutableList()
+                if (isNew) list.add(updated) else list[index] = updated
+                saveTimers(list)
+                editingIndex = null
+            },
+            onDelete = {
+                saveTimers(timers.toMutableList().apply { removeAt(index) })
+                editingIndex = null
+            },
+            onDismiss = { editingIndex = null },
+        )
+    }
+}
+
+@Composable
+private fun CustomTimerEditorDialog(
+    title: String,
+    initial: CustomTimer,
+    is24Hour: Boolean,
+    format: (Int) -> String,
+    canDelete: Boolean,
+    onSave: (CustomTimer) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var startMinute by remember(initial) { mutableIntStateOf(initial.startMinute) }
+    var endMinute by remember(initial) { mutableIntStateOf(initial.endMinute) }
+    var pickingStart by remember { mutableStateOf<Boolean?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                PreferenceRow(
+                    title = stringResource(R.string.pref_interval_schedule_start),
+                    summary = format(startMinute),
+                    onClick = { pickingStart = true },
+                )
+                PreferenceRow(
+                    title = stringResource(R.string.pref_interval_schedule_end),
+                    summary = format(endMinute),
+                    onClick = { pickingStart = false },
+                )
+                if (startMinute == endMinute) {
+                    Text(
+                        text = stringResource(R.string.pref_interval_schedule_summary_same, format(startMinute)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(initial.copy(startMinute = startMinute, endMinute = endMinute)) },
+                enabled = startMinute != endMinute,
+            ) {
+                Text(stringResource(R.string.pref_interval_timer_save))
+            }
+        },
+        dismissButton = {
+            Row {
+                if (canDelete) {
+                    TextButton(onClick = onDelete) {
+                        Text(stringResource(R.string.pref_interval_timer_delete))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.app_cancel))
+                }
+            }
+        },
+    )
+
+    pickingStart?.let { isStart ->
+        TimePickerDialog(
+            title = stringResource(if (isStart) R.string.pref_interval_schedule_start else R.string.pref_interval_schedule_end),
+            initialMinute = if (isStart) startMinute else endMinute,
+            is24Hour = is24Hour,
+            onConfirm = { picked ->
+                if (isStart) startMinute = picked else endMinute = picked
+                pickingStart = null
+            },
+            onDismiss = { pickingStart = null },
+        )
+    }
 }
 
 /** Starts the speaking clock right away when the current time is already between its start and stop time. */
@@ -417,6 +589,35 @@ private fun AudioScreen(settings: Settings, service: TalkTimeService?) {
             SpeechLanguage.entries.sortedBy { it.displayName }.map { it to it.displayName },
         summary = { it?.displayName ?: "$deviceLanguage (${settings.language.displayName})" },
     )
+    val voiceProfileOptions = listOf(
+        VoiceProfile.DEFAULT to stringResource(R.string.pref_voice_default),
+        VoiceProfile.FEMALE_1 to stringResource(R.string.pref_voice_female_1),
+        VoiceProfile.FEMALE_2 to stringResource(R.string.pref_voice_female_2),
+        VoiceProfile.MALE_1 to stringResource(R.string.pref_voice_male_1),
+        VoiceProfile.MALE_2 to stringResource(R.string.pref_voice_male_2),
+    )
+    ListPreference(
+        settings, Keys.voiceProfile, stringResource(R.string.pref_voice_title),
+        voiceProfileOptions,
+    )
+    val installedVoices = service?.availableVoices(settings.language).orEmpty()
+    if (installedVoices.isNotEmpty()) {
+        val autoVoice = stringResource(R.string.pref_device_voice_auto)
+        val deviceVoiceOptions = listOf("" to autoVoice) + installedVoices.map { voice ->
+            val label = stringResource(
+                if (voice.isNetwork) R.string.pref_device_voice_network else R.string.pref_device_voice_offline,
+                voice.name,
+            )
+            voice.name to label
+        }
+        ListPreference(
+            settings, Keys.voiceName, stringResource(R.string.pref_device_voice_title),
+            deviceVoiceOptions,
+            summary = { selected ->
+                deviceVoiceOptions.firstOrNull { it.first == selected }?.second ?: autoVoice
+            },
+        )
+    }
     PreferenceRow(stringResource(R.string.pref_preference_title_speech_tts_settings), onClick = {
         try {
             context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))

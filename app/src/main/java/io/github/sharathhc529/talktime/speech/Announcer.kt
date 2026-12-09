@@ -12,10 +12,12 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
 import io.github.sharathhc529.talktime.settings.AudioFocusMode
 import io.github.sharathhc529.talktime.settings.Keys
 import io.github.sharathhc529.talktime.settings.Settings
+import io.github.sharathhc529.talktime.settings.VoiceProfile
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -62,9 +64,19 @@ class Announcer(context: Context, private val settings: Settings) {
     private var savedVolume = -1
     private var appliedVolume = -1
 
+    data class VoiceOption(val name: String, val isNetwork: Boolean)
+
     private data class Request(val text: String, val language: SpeechLanguage, val withIntroSound: Boolean)
 
     val isSpeaking: Boolean get() = speaking
+
+    fun availableVoices(language: SpeechLanguage = settings.language): List<VoiceOption> {
+        val engine = tts ?: return emptyList()
+        if (!ttsReady) return emptyList()
+        return matchingVoices(engine, language).map {
+            VoiceOption(name = it.name, isNetwork = it.isNetworkConnectionRequired)
+        }
+    }
 
     /** Starts the TTS engine early so the first announcement is not delayed. */
     fun warmUp() {
@@ -135,12 +147,89 @@ class Announcer(context: Context, private val settings: Settings) {
             TextToSpeech.LANG_MISSING_DATA, TextToSpeech.LANG_NOT_SUPPORTED ->
                 return finishWithFailure(Failure.LANGUAGE_UNAVAILABLE, request.language)
         }
+        applyVoice(engine, request.language)
         val introUri = settings.introSoundUri
         if (request.withIntroSound && introUri != null) {
             playIntroSound(introUri) { speakNow(request) }
         } else {
             speakNow(request)
         }
+    }
+
+    private fun applyVoice(engine: TextToSpeech, language: SpeechLanguage) {
+        val voices = matchingVoices(engine, language)
+        val explicitName = settings[Keys.voiceName]
+        val explicitVoice = explicitName.takeIf { it.isNotEmpty() }?.let { name -> voices.firstOrNull { it.name == name } }
+        val profile = settings[Keys.voiceProfile]
+
+        var matchedGenderVoice = false
+        var distinctSecondVoice = false
+        if (explicitVoice != null) {
+            engine.voice = explicitVoice
+        } else if (profile != VoiceProfile.DEFAULT) {
+            val femaleVoices = voices.filter { isFemaleHint(it) }
+            val maleVoices = voices.filter { isMaleHint(it) }
+            val chosen = when (profile) {
+                VoiceProfile.FEMALE_1 -> femaleVoices.getOrNull(0)
+                VoiceProfile.FEMALE_2 -> {
+                    distinctSecondVoice = femaleVoices.size >= 2
+                    femaleVoices.getOrNull(1) ?: femaleVoices.getOrNull(0)
+                }
+                VoiceProfile.MALE_1 -> maleVoices.getOrNull(0)
+                VoiceProfile.MALE_2 -> {
+                    distinctSecondVoice = maleVoices.size >= 2
+                    maleVoices.getOrNull(1) ?: maleVoices.getOrNull(0)
+                }
+                VoiceProfile.DEFAULT -> null
+            }
+            if (chosen != null) {
+                engine.voice = chosen
+                matchedGenderVoice = true
+            }
+        }
+
+        val (pitch, rate) = when (profile) {
+            VoiceProfile.DEFAULT -> 1.0f to 1.0f
+            VoiceProfile.FEMALE_1 -> (if (matchedGenderVoice) 1.04f else 1.08f) to 0.94f
+            VoiceProfile.FEMALE_2 -> (if (distinctSecondVoice) 0.98f else 1.18f) to 0.90f
+            VoiceProfile.MALE_1 -> (if (matchedGenderVoice) 0.96f else 0.78f) to 0.94f
+            VoiceProfile.MALE_2 -> (if (distinctSecondVoice) 0.88f else 0.70f) to 0.90f
+        }
+        engine.setPitch(pitch)
+        engine.setSpeechRate(rate)
+    }
+
+    private fun matchingVoices(engine: TextToSpeech, language: SpeechLanguage): List<Voice> {
+        val targetLang = language.ttsLocale.language
+        val targetCountry = language.ttsLocale.country
+        val voices = runCatching { engine.voices }.getOrNull().orEmpty()
+        val sameLang = voices.filter { it.locale.language.equals(targetLang, ignoreCase = true) }
+        val sameCountry = sameLang.filter {
+            targetCountry.isEmpty() || it.locale.country.equals(targetCountry, ignoreCase = true)
+        }
+        val pool = sameCountry.ifEmpty { sameLang }
+        return pool.sortedWith(
+            compareBy<Voice> { it.isNetworkConnectionRequired }
+                .thenByDescending { it.quality }
+                .thenBy { it.name },
+        )
+    }
+
+    private fun isFemaleHint(voice: Voice): Boolean {
+        val n = voice.name.lowercase()
+        val features = runCatching { voice.features }.getOrNull().orEmpty().joinToString(" ").lowercase()
+        return "female" in n || "female" in features || "woman" in n ||
+            Regex("""-(knf|f|[ace])-(local|network)""").containsMatchIn(n) ||
+            Regex("""[a-z]{2}f""").containsMatchIn(n)
+    }
+
+    private fun isMaleHint(voice: Voice): Boolean {
+        if (isFemaleHint(voice)) return false
+        val n = voice.name.lowercase()
+        val features = runCatching { voice.features }.getOrNull().orEmpty().joinToString(" ").lowercase()
+        return "male" in n || "male" in features || "man" in n ||
+            Regex("""-(knm|m|[bdf])-(local|network)""").containsMatchIn(n) ||
+            Regex("""[a-z]{2}m""").containsMatchIn(n)
     }
 
     /** Speaks each sentence with a short pause between them. */

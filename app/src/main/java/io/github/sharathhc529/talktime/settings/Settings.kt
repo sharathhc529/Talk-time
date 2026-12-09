@@ -6,8 +6,10 @@ import android.graphics.Color
 import android.net.Uri
 import android.text.format.DateFormat
 import io.github.sharathhc529.talktime.speech.ClockTime
+import io.github.sharathhc529.talktime.speech.CustomTimer
 import io.github.sharathhc529.talktime.speech.PhraseOptions
 import io.github.sharathhc529.talktime.speech.SpeakingInterval
+import io.github.sharathhc529.talktime.speech.SpeakingSchedule
 import io.github.sharathhc529.talktime.speech.SpeakingWindow
 import io.github.sharathhc529.talktime.speech.SpeechLanguage
 import io.github.sharathhc529.talktime.speech.TimeStyle
@@ -32,6 +34,9 @@ enum class TextEffect { NONE, SHADOW, GLOW }
 enum class ClockStyle { FLIP, STACKED, GLASS, WORDS, RING, ANALOG }
 
 enum class ScreenOrientation { SYSTEM, AUTOMATIC, PORTRAIT, LANDSCAPE }
+
+/** Voice clarity and gender preset for time announcements. */
+enum class VoiceProfile { DEFAULT, FEMALE_1, FEMALE_2, MALE_1, MALE_2 }
 
 /** Ringer modes, numbered like [android.media.AudioManager.RINGER_MODE_SILENT] etc. */
 object RingerMode {
@@ -90,13 +95,16 @@ object Keys {
     val interval = EnumPref("interval", SpeakingInterval.EVERY_HOUR, SpeakingInterval.entries.toTypedArray())
     val intervalAlarmMode = BoolPref("interval_alarm_mode", true)
     val intervalOnHeadset = BoolPref("interval_on_headset", false)
-    /** The speaking clock talks every day from the start to the stop time; times are minutes after midnight. */
+    /** The speaking clock talks every day during the configured custom timers. */
     val intervalSchedule = BoolPref("interval_schedule", false)
     val intervalScheduleStart = IntPref("interval_schedule_start", 5 * 60, 0 until SpeakingWindow.MINUTES_PER_DAY)
     val intervalScheduleEnd = IntPref("interval_schedule_end", 7 * 60, 0 until SpeakingWindow.MINUTES_PER_DAY)
+    val intervalSchedules = StringPref("interval_schedules", "")
 
     // Audio
     val language = OptionalEnumPref("language", SpeechLanguage.entries.toTypedArray())
+    val voiceProfile = EnumPref("voice_profile", VoiceProfile.DEFAULT, VoiceProfile.entries.toTypedArray())
+    val voiceName = StringPref("voice_name", "")
     val style = EnumPref("style", TimeStyle.COMMON, TimeStyle.entries.toTypedArray())
     val hourFormat = EnumPref("hour_format", HourFormat.SYSTEM, HourFormat.entries.toTypedArray())
     val timeOfDay = BoolPref("time_of_day", false)
@@ -180,10 +188,25 @@ class Settings(context: Context) {
             DisplayHourFormat.AUDIO -> this[Keys.style] == TimeStyle.FORMAL && is24Hour
         }
 
-    /** The daily start and stop of the interval speaking clock, or null when it is not scheduled. */
-    val intervalSchedule: SpeakingWindow?
+    /** Configured daily custom timers; migrates from the legacy single start/stop timer if unset. */
+    var customTimers: List<CustomTimer>
+        get() = if (prefs.contains(Keys.intervalSchedules.key)) {
+            CustomTimer.decode(this[Keys.intervalSchedules])
+        } else {
+            listOf(CustomTimer(this[Keys.intervalScheduleStart], this[Keys.intervalScheduleEnd], enabled = true))
+        }
+        set(value) {
+            this[Keys.intervalSchedules] = CustomTimer.encode(value)
+            value.firstOrNull()?.let { first ->
+                this[Keys.intervalScheduleStart] = first.startMinute
+                this[Keys.intervalScheduleEnd] = first.endMinute
+            }
+        }
+
+    /** The combined daily custom timers of the interval speaking clock, or null when disabled/empty. */
+    val intervalSchedule: SpeakingSchedule?
         get() = if (this[Keys.intervalSchedule]) {
-            SpeakingWindow.ofMinutes(this[Keys.intervalScheduleStart], this[Keys.intervalScheduleEnd])
+            SpeakingSchedule.fromTimers(customTimers).takeUnless { it.isEmpty }
         } else {
             null
         }

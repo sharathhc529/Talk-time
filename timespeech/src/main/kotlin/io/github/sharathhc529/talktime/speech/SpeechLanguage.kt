@@ -74,6 +74,9 @@ enum class SpeechLanguage(
     fun phrase(time: ClockTime, options: PhraseOptions): String =
         generator.phrase(time, options.copy(seconds = options.seconds && generator.supportsSeconds))
 
+    fun intervalAnnouncement(interval: SpeakingInterval): String? =
+        generator.intervalAnnouncement(interval)
+
     companion object {
         /** Picks the best matching language for a device locale, falling back to US English. */
         fun forLocale(locale: Locale): SpeechLanguage {

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
@@ -131,6 +132,9 @@ class TalkTimeService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
 
     fun announceTime(): Boolean = announcer.announceTime()
 
+    fun availableVoices(language: SpeechLanguage = settings.language): List<Announcer.VoiceOption> =
+        announcer.availableVoices(language)
+
     /** Says the welcome message followed by the time. */
     fun announceWelcome(): Boolean {
         val language = settings.language
@@ -155,11 +159,21 @@ class TalkTimeService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         settings[Keys.intervalActive] = true
         scheduleInterval()
         if (announce) {
-            val text = settings.phrase() + ". " + getString(R.string.pref_list_title_pulse_interval) + " " +
-                getString(intervalName(interval))
-            announcer.speak(text)
+            val language = settings.language
+            val intervalText = language.intervalAnnouncement(interval) ?: run {
+                val localized = localizedContext(language)
+                localized.getString(R.string.pref_list_title_pulse_interval) + " " +
+                    localized.getString(intervalName(interval))
+            }
+            announcer.speak(settings.phrase() + ". " + intervalText, language)
         }
         ensureRunning()
+    }
+
+    private fun localizedContext(language: SpeechLanguage): Context {
+        val config = Configuration(resources.configuration)
+        config.setLocale(language.ttsLocale)
+        return createConfigurationContext(config)
     }
 
     fun stopInterval() {

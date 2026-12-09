@@ -19,12 +19,11 @@ class ScheduleScheduler(private val context: Context) {
 
     /** Sets the alarm for the next change of the schedule after [now], or cancels it when there is none. */
     fun update(settings: Settings, now: LocalDateTime = LocalDateTime.now()) {
-        val schedule = settings.intervalSchedule
-        if (schedule == null) {
+        val change = settings.intervalSchedule?.nextChangeAfter(now)
+        if (change == null) {
             alarmManager.cancel(alarmIntent(starts = false))
             return
         }
-        val change = schedule.nextChangeAfter(now)
         val triggerAt = change.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val operation = alarmIntent(change.starts)
         val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()

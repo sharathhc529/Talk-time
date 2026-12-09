@@ -2,6 +2,7 @@ package io.github.sharathhc529.talktime.speech.lang
 
 import io.github.sharathhc529.talktime.speech.ClockTime
 import io.github.sharathhc529.talktime.speech.PhraseOptions
+import io.github.sharathhc529.talktime.speech.SpeakingInterval
 import io.github.sharathhc529.talktime.speech.TimePhraseGenerator
 import io.github.sharathhc529.talktime.speech.TimeStyle
 
@@ -101,5 +102,20 @@ object Kannada : TimePhraseGenerator {
             text += " " + number(second) + " ಸೆಕೆಂಡು"
         }
         return text
+    }
+
+    override fun intervalAnnouncement(interval: SpeakingInterval): String = when (interval) {
+        SpeakingInterval.EVERY_15_SECONDS -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಹದಿನೈದು ಸೆಕೆಂಡು"
+        SpeakingInterval.EVERY_20_SECONDS -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಇಪ್ಪತ್ತು ಸೆಕೆಂಡು"
+        SpeakingInterval.EVERY_30_SECONDS -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಮೂವತ್ತು ಸೆಕೆಂಡು"
+        SpeakingInterval.EVERY_MINUTE -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ನಿಮಿಷ"
+        SpeakingInterval.EVERY_EVEN_MINUTE -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಸಮ ನಿಮಿಷ"
+        SpeakingInterval.EVERY_ODD_MINUTE -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಬೆಸ ನಿಮಿಷ"
+        SpeakingInterval.EVERY_5_MINUTES -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಐದು ನಿಮಿಷ"
+        SpeakingInterval.EVERY_10_MINUTES -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಹತ್ತು ನಿಮಿಷ"
+        SpeakingInterval.EVERY_15_MINUTES -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಹದಿನೈದು ನಿಮಿಷ"
+        SpeakingInterval.EVERY_20_MINUTES -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಇಪ್ಪತ್ತು ನಿಮಿಷ"
+        SpeakingInterval.EVERY_30_MINUTES -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಮೂವತ್ತು ನಿಮಿಷ"
+        SpeakingInterval.EVERY_HOUR -> "ಸಮಯದ ಅಂತರ, ಪ್ರತಿ ಗಂಟೆ"
     }
 }
